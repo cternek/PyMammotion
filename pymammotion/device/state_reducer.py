@@ -772,9 +772,17 @@ class MowerStateReducer(StateReducer):
         device.report_data = copy.deepcopy(current.report_data)
         p = properties.params
 
-        device.report_data.dev.battery_val = p.battery_percentage
-        device.report_data.dev.sys_status = p.device_state
-        device.report_data.work.knife_height = p.knife_height
+        # DeviceProperties fields default to 0 when absent from a partial
+        # property push (see DeviceProperties docstring). Only apply these
+        # when the device actually reported them, mirroring the guards used
+        # in apply_properties above -- otherwise a push that omits battery/
+        # state/knife data clobbers the last known-good values with 0.
+        if p.battery_percentage:
+            device.report_data.dev.battery_val = p.battery_percentage
+        if p.device_state:
+            device.report_data.dev.sys_status = p.device_state
+        if p.knife_height:
+            device.report_data.work.knife_height = p.knife_height
         if p.device_version:
             device.device_firmwares.device_version = p.device_version
         if p.lora_general_config:

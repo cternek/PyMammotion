@@ -828,3 +828,43 @@ def test_mammotion_coordinate_zero_is_left_unset() -> None:
 
     assert updated.location.device.latitude == 12.0
     assert updated.location.device.longitude == 34.0
+
+
+def test_mammotion_partial_push_does_not_clobber_battery_and_status() -> None:
+    """A partial property push that omits battery/state/knife fields (they
+    default to 0 on DeviceProperties, see its docstring) must not overwrite
+    the last known-good values -- regression test for the battery/status
+    flapping bug where every partial push reset these to 0.
+    """
+    from pymammotion.data.mqtt.mammotion_properties import DeviceProperties
+    from pymammotion.data.mqtt.properties import MammotionPropertiesMessage
+
+    reducer = MowerStateReducer()
+    device = _make_device()
+
+    # A full push with real battery/status data.
+    full_props = MammotionPropertiesMessage(
+        id="1",
+        version="1.0",
+        sys={},
+        params=DeviceProperties(battery_percentage=80, device_state=2, knife_height=30),
+    )
+    device = reducer.apply_mammotion_properties(device, full_props)
+    assert device.report_data.dev.battery_val == 80
+    assert device.report_data.dev.sys_status == 2
+    assert device.report_data.work.knife_height == 30
+
+    # A subsequent partial push that only carries e.g. lora config -- battery,
+    # state, and knife_height are absent and deserialize to their 0 default.
+    partial_props = MammotionPropertiesMessage(
+        id="2",
+        version="1.0",
+        sys={},
+        params=DeviceProperties(lora_general_config="some-config"),
+    )
+    updated = reducer.apply_mammotion_properties(device, partial_props)
+
+    assert updated.report_data.dev.battery_val == 80
+    assert updated.report_data.dev.sys_status == 2
+    assert updated.report_data.work.knife_height == 30
+    assert updated.mower_state.lora_config == "some-config"
